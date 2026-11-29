@@ -246,6 +246,7 @@ export async function runTurn({ id, text, context }) {
   try {
     // Modo copiloto: lo que dice Leon va directo (con foto de las gafas) a su chat único de Claude en la PC.
     if (copiloto.activo && !context?.retried) {
+      if (!String(text || '').trim()) { speaker.end(); hub.send({ type: 'done', id }); return; }
       if (esSalida(text)) {
         copiloto.activo = false;
         speaker.push('Salimos del copiloto, señor. ');

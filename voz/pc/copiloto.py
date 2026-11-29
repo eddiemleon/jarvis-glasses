@@ -46,14 +46,14 @@ def preguntar(texto, foto):
     if not exe:
         return "No encuentro Claude Code instalado en la PC."
     prompt = texto if not foto else f"{texto}\n\n[Foto de lo que Leon ve ahora mismo: {foto} — léela con Read]"
-    cmd = [exe, "-p", prompt, "--output-format", "json", "--allowedTools", "Read WebSearch WebFetch",
+    cmd = [exe, "-p", "--output-format", "json", "--allowedTools", "Read WebSearch WebFetch",
            "--add-dir", str(FOTOS), "--append-system-prompt", INSTRUCCIONES]
     sid = SESION.read_text().strip() if SESION.exists() else ""
     if sid:
         cmd += ["--resume", sid]
     else:  # primer mensaje: así el chat aparece en la PC con el nombre "JARVIS Claude"
-        cmd[2] = "JARVIS Claude — chat único de Leon por las gafas.\n\n" + cmd[2]
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=600, cwd=str(DIR),
+        prompt = "JARVIS Claude — chat único de Leon por las gafas.\n\n" + prompt
+    r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=600, cwd=str(DIR),
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         d = json.loads(r.stdout.strip().splitlines()[-1])
@@ -138,6 +138,8 @@ def main():
         if m.get("imagen"):
             foto = FOTOS / f"{time.strftime('%Y%m%d_%H%M%S')}.jpg"
             foto.write_bytes(base64.b64decode(m["imagen"]))
+        if not m.get("texto", "").strip():
+            continue
         log("Leon:", m.get("texto", "")[:200], "(con foto)" if foto else "")
         t0 = time.time()
         try:
