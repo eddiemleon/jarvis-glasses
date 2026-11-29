@@ -6,7 +6,8 @@ import { hub } from './hub.js';
 import { log } from './config.js';
 
 const cola = [];
-const esperando = new Set(); // peticiones de la PC esperando trabajo (long-poll)
+const esperando = new Set();
+const fotos = new Map(); // peticiones de la PC esperando trabajo (long-poll)
 let activo = false;
 let ultimaVisitaPC = 0;
 
@@ -33,6 +34,22 @@ export const copiloto = {
       const t = setTimeout(() => { esperando.delete(w); res(null); }, ms);
       esperando.add(w);
     });
+  },
+
+  /** Pide a la PC una imagen de la ventana de cámaras (O-KAM). Resuelve con el JPEG en base64 o lanza error. */
+  pedirCamara(ms = 25_000) {
+    const m = { id: crypto.randomUUID(), tipo: 'camara', ts: Date.now() };
+    cola.push(m);
+    for (const w of esperando) { esperando.delete(w); w(); }
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => { fotos.delete(m.id); rej(new Error(this.pcConectada ? 'La PC no envió la imagen de las cámaras a tiempo.' : 'La PC de las cámaras no está conectada (falta abrir INICIAR_COPILOTO.bat).')); }, ms);
+      fotos.set(m.id, (img) => { clearTimeout(t); res(img); });
+    });
+  },
+  entregarCamara(id, imagen) {
+    ultimaVisitaPC = Date.now();
+    const f = fotos.get(id); if (!f) return false;
+    fotos.delete(id); f(imagen); return true;
   },
 
   responder(id, texto) {

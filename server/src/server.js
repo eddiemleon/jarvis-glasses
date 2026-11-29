@@ -169,6 +169,14 @@ const server = http.createServer(async (req, res) => {
       if (!m) { res.writeHead(204); return res.end(); }
       return reply(res, 200, JSON.stringify(m), 'application/json');
     }
+    if (url.pathname === '/copiloto/camara' && req.method === 'POST') {
+      if (!authed(req)) return reply(res, 401, 'unauthorized');
+      let b = null;
+      try { b = JSON.parse((await readBody(req, 8_000_000)).toString('utf8') || '{}'); } catch {}
+      if (!b || !b.imagen) return reply(res, 400, 'imagen requerida');
+      copiloto.entregarCamara(String(b.id || ''), String(b.imagen));
+      return reply(res, 200, JSON.stringify({ ok: true }), 'application/json');
+    }
     if (url.pathname === '/copiloto/reply' && req.method === 'POST') {
       if (!authed(req)) return reply(res, 401, 'unauthorized');
       let b = null;

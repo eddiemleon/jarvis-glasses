@@ -20,3 +20,11 @@ assert.equal(recibidos.at(-1).text, 'El rojo va al positivo.');
 for (const s of ['salir del copiloto', 'Jarvis, termina el copiloto', 'apaga el copiloto', 'pásame a Jarvis', 'regrésame a Jarvis']) assert.ok(esSalida(s), s);
 for (const s of ['¿qué ves aquí?', 'pregúntale al copiloto qué opina']) assert.ok(!esSalida(s), s);
 console.log('copiloto: 9 comprobaciones OK');
+// cámaras: el servidor pide la imagen y la PC la entrega
+const pc = copiloto.siguiente(2000);
+const pedido = copiloto.pedirCamara(2000);
+const orden = await pc;
+assert.equal(orden.tipo, 'camara');
+assert.ok(copiloto.entregarCamara(orden.id, 'JPEGB64'));
+assert.equal(await pedido, 'JPEGB64');
+console.log('cámaras: pedido y entrega OK');

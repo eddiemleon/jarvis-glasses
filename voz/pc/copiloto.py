@@ -68,6 +68,47 @@ def preguntar(texto, foto):
     return d.get("result") or "Sin respuesta."
 
 
+def captura_camaras():
+    """Imagen de la ventana de O-KAM aunque esté tapada por otras (PrintWindow). Devuelve JPEG en base64."""
+    import ctypes, io
+    from ctypes import wintypes
+    from PIL import Image
+    u, g = ctypes.windll.user32, ctypes.windll.gdi32
+    u.SetProcessDPIAware()
+    hwnd = u.FindWindowW(None, "O-KAM")
+    if not hwnd:
+        enc = []
+        CB = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def cb(h, _):
+            b = ctypes.create_unicode_buffer(256); u.GetWindowTextW(h, b, 256)
+            if "O-KAM" in b.value and u.IsWindowVisible(h): enc.append(h)
+            return True
+        u.EnumWindows(CB(cb), 0)
+        hwnd = enc[0] if enc else 0
+    if not hwnd:
+        raise RuntimeError("La ventana de O-KAM no está abierta en la PC.")
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, 4)  # restaurar sin activarla
+        time.sleep(1.0)
+    r = wintypes.RECT(); u.GetWindowRect(hwnd, ctypes.byref(r))
+    w, h = r.right - r.left, r.bottom - r.top
+    hdc = u.GetWindowDC(hwnd); mdc = g.CreateCompatibleDC(hdc); bmp = g.CreateCompatibleBitmap(hdc, w, h)
+    g.SelectObject(mdc, bmp)
+    u.PrintWindow(hwnd, mdc, 2)
+    class BIH(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG), ("biPlanes", wintypes.WORD),
+                    ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD), ("biSizeImage", wintypes.DWORD),
+                    ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD)]
+    bi = BIH(ctypes.sizeof(BIH), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(w * h * 4)
+    g.GetDIBits(mdc, bmp, 0, h, buf, ctypes.byref(bi), 0)
+    g.DeleteObject(bmp); g.DeleteDC(mdc); u.ReleaseDC(hwnd, hdc)
+    img = Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1)
+    img.thumbnail((1600, 1600))
+    out = io.BytesIO(); img.save(out, "JPEG", quality=85)
+    return base64.b64encode(out.getvalue()).decode()
+
+
 def main():
     FOTOS.mkdir(parents=True, exist_ok=True)
     url, tok = cfg()
@@ -84,6 +125,15 @@ def main():
             log("servidor respondió", e.code); time.sleep(10); continue
         except Exception as e:
             log("sin conexión con el servidor:", e); time.sleep(10); continue
+        if m.get("tipo") == "camara":
+            try:
+                img = captura_camaras()
+                urllib.request.urlopen(urllib.request.Request(url + "/copiloto/camara", data=json.dumps({"id": m["id"], "imagen": img}).encode(),
+                                       method="POST", headers={**h, "Content-Type": "application/json"}), timeout=30)
+                log("cámaras: imagen enviada")
+            except Exception as e:
+                log("cámaras: error", e)
+            continue
         foto = None
         if m.get("imagen"):
             foto = FOTOS / f"{time.strftime('%Y%m%d_%H%M%S')}.jpg"
