@@ -68,7 +68,7 @@ def preguntar(texto, foto):
     return d.get("result") or "Sin respuesta."
 
 
-def captura_camaras():
+def _captura_ventana():
     """Imagen de la ventana de O-KAM aunque esté tapada por otras (PrintWindow). Devuelve JPEG en base64."""
     import ctypes, io
     from ctypes import wintypes
@@ -107,6 +107,69 @@ def captura_camaras():
     img.thumbnail((1600, 1600))
     out = io.BytesIO(); img.save(out, "JPEG", quality=85)
     return base64.b64encode(out.getvalue()).decode()
+
+
+def _boton_okam(hwnd, texto, frac):
+    """Pulsa un botón de O-KAM ("Conectar"/"Desconectar") sin mover el ratón: primero como control de Windows;
+    si O-KAM lo dibuja él mismo, con un clic interno en su posición dentro de la ventana."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    enc = []
+    CB = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def cb(h, _):
+        b = ctypes.create_unicode_buffer(128); u.GetWindowTextW(h, b, 128)
+        if b.value.strip().lower() == texto.lower(): enc.append(h)
+        return True
+    u.EnumChildWindows(hwnd, CB(cb), 0)
+    if enc:
+        u.PostMessageW(enc[0], 0x00F5, 0, 0)  # BM_CLICK
+        return
+    r = wintypes.RECT(); u.GetClientRect(hwnd, ctypes.byref(r))
+    x, y = int(r.right * frac[0]), int(r.bottom * frac[1])
+    lp = (y << 16) | (x & 0xFFFF)
+    u.PostMessageW(hwnd, 0x0201, 1, lp); time.sleep(0.05); u.PostMessageW(hwnd, 0x0202, 0, lp)
+
+
+def _okam():
+    import ctypes
+    return ctypes.windll.user32.FindWindowW(None, "O-KAM")
+
+
+def _igual(a, b):
+    """True si dos imágenes del video son prácticamente idénticas (imagen congelada: ni el reloj avanza)."""
+    from PIL import ImageChops
+    w, h = a.size
+    caja = (0, int(h * 0.05), int(w * 0.84), int(h * 0.92))  # zona del video (sin el panel de la derecha)
+    d = ImageChops.difference(a.crop(caja).convert("L"), b.crop(caja).convert("L"))
+    return sum(d.histogram()[12:]) < 50
+
+
+def captura_camaras():
+    """Imagen EN VIVO de las cámaras. Toma dos imágenes con 1.5 s de diferencia: si son iguales, el video de O-KAM
+    está congelado → Desconectar y Conectar (como lo hace Leon) y espera a que vuelva el video antes de capturar."""
+    import io
+    from PIL import Image
+    a = Image.open(io.BytesIO(base64.b64decode(_captura_ventana())))
+    time.sleep(1.5)
+    b64 = _captura_ventana()
+    b = Image.open(io.BytesIO(base64.b64decode(b64)))
+    if not _igual(a, b):
+        return b64
+    log("cámaras: imagen congelada, reconectando O-KAM")
+    h = _okam()
+    _boton_okam(h, "Desconectar", (0.931, 0.866)); time.sleep(1.5)
+    _boton_okam(h, "Conectar", (0.880, 0.866))
+    previo = b
+    for _ in range(12):  # hasta ~12 s esperando a que el video vuelva a moverse
+        time.sleep(1.0)
+        b64 = _captura_ventana()
+        img = Image.open(io.BytesIO(base64.b64decode(b64)))
+        if not _igual(previo, img):
+            time.sleep(1.0)
+            return _captura_ventana()
+        previo = img
+    raise RuntimeError("El video de O-KAM sigue congelado después de reconectar.")
 
 
 def main():
