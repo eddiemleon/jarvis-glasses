@@ -172,8 +172,24 @@ def captura_camaras():
     raise RuntimeError("El video de O-KAM sigue congelado después de reconectar.")
 
 
+def vigilante_camaras():
+    """Mantiene O-KAM EN VIVO todo el día: cada minuto revisa si el video se congeló y, si es así, lo reconecta
+    (Desconectar → Conectar), igual que Leon lo hace a mano."""
+    import threading
+    def ciclo():
+        while True:
+            time.sleep(60)
+            try:
+                if _okam():
+                    captura_camaras()
+            except Exception as e:
+                log("vigilante cámaras:", e)
+    threading.Thread(target=ciclo, daemon=True).start()
+
+
 def main():
     FOTOS.mkdir(parents=True, exist_ok=True)
+    vigilante_camaras()
     url, tok = cfg()
     h = {"Authorization": f"Bearer {tok}"}
     log("copiloto activo; esperando mensajes de las gafas")
